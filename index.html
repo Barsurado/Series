@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Mi Series Tracker</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#1e1e2f">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #12121c;
+      color: #e0e0e0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: #1e1e2f;
+      padding: 1rem;
+      text-align: center;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+    }
+    nav {
+      display: flex;
+      justify-content: center;
+      gap: 1rem;
+      margin: 1rem 0;
+    }
+    nav button {
+      background: #2a2a40;
+      border: none;
+      color: #c0c0d0;
+      padding: 0.5rem 1.5rem;
+      border-radius: 20px;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: background 0.3s;
+    }
+    nav button.active {
+      background: #5e6ad2;
+      color: white;
+    }
+    .container {
+      flex: 1;
+      padding: 0 1rem 1rem;
+      max-width: 600px;
+      margin: 0 auto;
+      width: 100%;
+    }
+    .list-item {
+      background: #1e1e2f;
+      border-radius: 12px;
+      padding: 1rem;
+      margin-bottom: 0.8rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+    }
+    .list-item .title {
+      font-size: 1.1rem;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .progress-bar {
+      background: #2a2a40;
+      height: 6px;
+      border-radius: 3px;
+      overflow: hidden;
+      margin: 0.2rem 0;
+    }
+    .progress-fill {
+      height: 100%;
+      background: #5e6ad2;
+      width: 0%;
+      transition: width 0.3s;
+    }
+    .actions {
+      display: flex;
+      gap: 0.5rem;
+      justify-content: flex-end;
+    }
+    button.icon {
+      background: transparent;
+      border: none;
+      color: #e0e0e0;
+      font-size: 1.2rem;
+      cursor: pointer;
+    }
+    .add-btn {
+      position: sticky;
+      bottom: 1rem;
+      display: flex;
+      justify-content: flex-end;
+    }
+    .fab {
+      background: #5e6ad2;
+      border: none;
+      color: white;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      font-size: 1.8rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(94,106,210,0.5);
+    }
+    dialog {
+      background: #1e1e2f;
+      color: white;
+      border: 1px solid #2a2a40;
+      border-radius: 16px;
+      padding: 1.5rem;
+      width: 90%;
+      max-width: 400px;
+    }
+    dialog::backdrop {
+      background: rgba(0,0,0,0.7);
+    }
+    input, select {
+      background: #12121c;
+      color: white;
+      border: 1px solid #2a2a40;
+      padding: 0.5rem;
+      border-radius: 8px;
+      width: 100%;
+      margin: 0.5rem 0;
+    }
+    .checkbox-label {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🎬 Series & Películas</h1>
+  </header>
+  <nav>
+    <button id="tabSeries" class="active">Series</button>
+    <button id="tabMovies">Películas</button>
+  </nav>
+  <div class="container" id="content"></div>
+  <div class="add-btn" id="addButtonContainer">
+    <button class="fab" id="addBtn">+</button>
+  </div>
+
+  <!-- Diálogos -->
+  <dialog id="dialogSeries">
+    <h3>Nueva Serie</h3>
+    <input type="text" id="seriesTitle" placeholder="Título de la serie">
+    <input type="text" id="seriesGenre" placeholder="Género (opcional)">
+    <input type="number" id="seasonCount" placeholder="Número de temporadas" min="1" value="1">
+    <input type="number" id="episodePerSeason" placeholder="Episodios por temporada" min="1" value="10">
+    <div style="display: flex; gap: 1rem; justify-content: flex-end; margin-top: 1rem;">
+      <button id="cancelSeriesDialog">Cancelar</button>
+      <button id="saveSeries">Guardar</button>
+    </div>
+  </dialog>
+
+  <dialog id="dialogMovie">
+    <h3>Nueva Película</h3>
+    <input type="text" id="movieTitle" placeholder="Título de la película">
+    <input type="text" id="movieGenre" placeholder="Género (opcional)">
+    <div style="display: flex; gap: 1rem; justify-content: flex-end; margin-top: 1rem;">
+      <button id="cancelMovieDialog">Cancelar</button>
+      <button id="saveMovie">Guardar</button>
+    </div>
+  </dialog>
+
+  <dialog id="dialogDetail">
+    <h3 id="detailTitle"></h3>
+    <div id="detailContent"></div>
+    <button id="closeDetail">Cerrar</button>
+  </dialog>
+
+  <script src="https://unpkg.com/dexie@3.2.4/dist/dexie.js"></script>
+  <script>
+    // ---------- BASE DE DATOS ----------
+    const db = new Dexie('TrackerDB');
+    db.version(1).stores({
+      series: '++id, title',
+      seasons: '++id, seriesId, seasonNumber',
+      episodes: '++id, seasonId, episodeNumber, watched',
+      movies: '++id, title, watched'
+    });
+
+    // ---------- ESTADO GLOBAL ----------
+    let currentTab = 'series'; // 'series' o 'movies'
+
+    // ---------- ELEMENTOS UI ----------
+    const contentDiv = document.getElementById('content');
+    const addBtn = document.getElementById('addBtn');
+    const tabSeries = document.getElementById('tabSeries');
+    const tabMovies = document.getElementById('tabMovies');
+    const dialogSeries = document.getElementById('dialogSeries');
+    const dialogMovie = document.getElementById('dialogMovie');
+    const dialogDetail = document.getElementById('dialogDetail');
+
+    // ---------- CAMBIAR PESTAÑA ----------
+    function switchTab(tab) {
+      currentTab = tab;
+      tabSeries.classList.toggle('active', tab === 'series');
+      tabMovies.classList.toggle('active', tab === 'movies');
+      renderList();
+    }
+    tabSeries.addEventListener('click', () => switchTab('series'));
+    tabMovies.addEventListener('click', () => switchTab('movies'));
+
+    // ---------- RENDERIZAR LISTA PRINCIPAL ----------
+    async function renderList() {
+      contentDiv.innerHTML = '';
+      if (currentTab === 'series') {
+        const seriesList = await db.series.toArray();
+        for (const series of seriesList) {
+          const progress = await getSeriesProgress(series.id);
+          const itemDiv = document.createElement('div');
+          itemDiv.className = 'list-item';
+          itemDiv.innerHTML = `
+            <div class="title">
+              <span>${escapeHtml(series.title)}</span>
+              <button class="icon delete-series" data-id="${series.id}">🗑️</button>
+            </div>
+            <small>${series.genre || ''}</small>
+            <div class="progress-bar">
+              <div class="progress-fill" style="width:${progress.percent}%"></div>
+            </div>
+            <div style="font-size:0.9rem;">${progress.watched}/${progress.total} episodios vistos</div>
+          `;
+          itemDiv.addEventListener('click', (e) => {
+            if (!e.target.classList.contains('delete-series') && !e.target.closest('.delete-series')) {
+              openDetailDialog(series.id);
+            }
+          });
+          itemDiv.querySelector('.delete-series').addEventListener('click', (e) => {
+            e.stopPropagation();
+            deleteSeries(series.id);
+          });
+          contentDiv.appendChild(itemDiv);
+        }
+      } else {
+        const movies = await db.movies.toArray();
+        for (const movie of movies) {
+          const itemDiv = document.createElement('div');
+          itemDiv.className = 'list-item';
+          itemDiv.innerHTML = `
+            <div class="title">
+              <span>${escapeHtml(movie.title)} ${movie.watched ? '✅' : '⏳'}</span>
+              <button class="icon delete-movie" data-id="${movie.id}">🗑️</button>
+            </div>
+            <small>${movie.genre || ''}</small>
+            <div class="checkbox-label">
+              <input type="checkbox" class="movie-watched" data-id="${movie.id}" ${movie.watched ? 'checked' : ''}>
+              <label>Vista</label>
+            </div>
+          `;
+          itemDiv.querySelector('.movie-watched').addEventListener('change', (e) => {
+            toggleMovieWatched(movie.id, e.target.checked);
+          });
+          itemDiv.querySelector('.delete-movie').addEventListener('click', (e) => {
+            e.stopPropagation();
+            deleteMovie(movie.id);
+          });
+          contentDiv.appendChild(itemDiv);
+        }
+      }
+    }
+
+    // Progreso de serie
+    async function getSeriesProgress(seriesId) {
+      const seasons = await db.seasons.where('seriesId').equals(seriesId).toArray();
+      let total = 0, watched = 0;
+      for (const season of seasons) {
+        const episodes = await db.episodes.where('seasonId').equals(season.id).toArray();
+        total += episodes.length;
+        watched += episodes.filter(ep => ep.watched).length;
+      }
+      const percent = total > 0 ? Math.round((watched / total) * 100) : 0;
+      return { total, watched, percent };
+    }
+
+    // ---------- DETALLE DE SERIE ----------
+    async function openDetailDialog(seriesId) {
+      const series = await db.series.get(seriesId);
+      if (!series) return;
+      document.getElementById('detailTitle').textContent = series.title;
+      const detailContent = document.getElementById('detailContent');
+      detailContent.innerHTML = '';
+      const seasons = await db.seasons.where('seriesId').equals(seriesId).sortBy('seasonNumber');
+      for (const season of seasons) {
+        const episodes = await db.episodes.where('seasonId').equals(season.id).sortBy('episodeNumber');
+        const seasonDiv = document.createElement('div');
+        seasonDiv.style.marginBottom = '1rem';
+        seasonDiv.innerHTML = `<strong>Temporada ${season.seasonNumber} ${season.title || ''}</strong>`;
+        const epList = document.createElement('div');
+        episodes.forEach(ep => {
+          const epRow = document.createElement('div');
+          epRow.className = 'checkbox-label';
+          epRow.style.marginLeft = '1rem';
+          epRow.innerHTML = `
+            <input type="checkbox" class="ep-watched" data-id="${ep.id}" ${ep.watched ? 'checked' : ''}>
+            <span>Ep. ${ep.episodeNumber} - ${escapeHtml(ep.title || 'Episodio ' + ep.episodeNumber)}</span>
+          `;
+          epRow.querySelector('.ep-watched').addEventListener('change', (e) => {
+            toggleEpisodeWatched(ep.id, e.target.checked);
+            renderList(); // actualizar progreso en lista principal
+          });
+          epList.appendChild(epRow);
+        });
+        seasonDiv.appendChild(epList);
+        detailContent.appendChild(seasonDiv);
+      }
+      dialogDetail.showModal();
+    }
+
+    document.getElementById('closeDetail').addEventListener('click', () => dialogDetail.close());
+
+    // ---------- OPERACIONES CRUD ----------
+    async function addSeriesWithSeasons(title, genre, seasonCount, epsPerSeason) {
+      const seriesId = await db.series.add({ title, genre });
+      for (let s = 1; s <= seasonCount; s++) {
+        const seasonId = await db.seasons.add({ seriesId, seasonNumber: s, title: `Temporada ${s}` });
+        const episodes = [];
+        for (let e = 1; e <= epsPerSeason; e++) {
+          episodes.push({ seasonId, episodeNumber: e, title: `Episodio ${e}`, watched: false });
+        }
+        await db.episodes.bulkAdd(episodes);
+      }
+      renderList();
+    }
+
+    async function deleteSeries(id) {
+      if (!confirm('¿Eliminar serie y todos sus episodios?')) return;
+      const seasons = await db.seasons.where('seriesId').equals(id).toArray();
+      for (const season of seasons) {
+        await db.episodes.where('seasonId').equals(season.id).delete();
+      }
+      await db.seasons.where('seriesId').equals(id).delete();
+      await db.series.delete(id);
+      renderList();
+      dialogDetail.close();
+    }
+
+    async function toggleEpisodeWatched(epId, watched) {
+      await db.episodes.update(epId, { watched });
+    }
+
+    async function addMovie(title, genre) {
+      await db.movies.add({ title, genre, watched: false });
+      renderList();
+    }
+
+    async function toggleMovieWatched(movieId, watched) {
+      await db.movies.update(movieId, { watched });
+    }
+
+    async function deleteMovie(id) {
+      if (!confirm('¿Eliminar película?')) return;
+      await db.movies.delete(id);
+      renderList();
+    }
+
+    // ---------- EVENTOS DE DIÁLOGOS ----------
+    addBtn.addEventListener('click', () => {
+      if (currentTab === 'series') {
+        document.getElementById('seriesTitle').value = '';
+        document.getElementById('seriesGenre').value = '';
+        document.getElementById('seasonCount').value = 1;
+        document.getElementById('episodePerSeason').value = 10;
+        dialogSeries.showModal();
+      } else {
+        document.getElementById('movieTitle').value = '';
+        document.getElementById('movieGenre').value = '';
+        dialogMovie.showModal();
+      }
+    });
+
+    document.getElementById('saveSeries').addEventListener('click', async () => {
+      const title = document.getElementById('seriesTitle').value.trim();
+      const genre = document.getElementById('seriesGenre').value.trim();
+      const seasons = parseInt(document.getElementById('seasonCount').value) || 1;
+      const eps = parseInt(document.getElementById('episodePerSeason').value) || 1;
+      if (!title) return alert('El título es obligatorio');
+      await addSeriesWithSeasons(title, genre || null, seasons, eps);
+      dialogSeries.close();
+    });
+
+    document.getElementById('cancelSeriesDialog').addEventListener('click', () => dialogSeries.close());
+    document.getElementById('saveMovie').addEventListener('click', async () => {
+      const title = document.getElementById('movieTitle').value.trim();
+      const genre = document.getElementById('movieGenre').value.trim();
+      if (!title) return alert('El título es obligatorio');
+      await addMovie(title, genre || null);
+      dialogMovie.close();
+    });
+    document.getElementById('cancelMovieDialog').addEventListener('click', () => dialogMovie.close());
+
+    // Funciones auxiliares
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // Inicializar
+    renderList();
+  </script>
+</body>
+</html>
